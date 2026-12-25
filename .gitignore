@@ -1,0 +1,19 @@
+.gradle/
+.idea/
+local.properties
+**/build/
+*.jks
+*.keystore
+node_modules/
+
+# Local secrets and build outputs
+*.p12
+*.pem
+*.key
+.env*
+password
+keystore.properties
+*.apk
+*.idsig
+*.aab
+/out/
