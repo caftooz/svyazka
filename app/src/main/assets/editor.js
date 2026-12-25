@@ -1,6 +1,6 @@
 'use strict';
 let prefs={auto:true,interval:60},syncTimer,lastSync=0,syncBusy=false,editDrafts={};
-let checkBusy=false,updateVersion='',checkProblem='',installed='1.4',lastChecked=0,download=-1,downloadVersion='',lastRequest=0;
+let checkBusy=false,updateVersion='',checkProblem='',installed='1.5',lastChecked=0,download=-1,downloadVersion='',lastRequest=0;
 function resetSync(){
   clearInterval(syncTimer);
   prefs={interval:60,auto:prefs.auto}; editDrafts={}; lastSync=0;
@@ -141,13 +141,13 @@ async function editPage(p,revisit){
     const model=previous||original;
     const md=Markdown.editor(model.doc||original.doc);
     const heading=previous?'Локальный черновик':'Версия '+model.version;
-    show('Редактор страницы',`<form id="pageForm"><div class="spread"><small id="state">${heading}</small><button class="primary" id="submit" type="submit">Сохранить</button></div>
-      ${field('pageTitle','Название','Название страницы',model.title,'maxlength="255" required')}
-      ${markdownField('bodyText','Markdown')}
-      </form><p class="sub">${md.protectedCount?'Вставки ⟦…⟧ сохраняются в исходном виде. Не удаляйте их. ':' '}Изменения появятся в Confluence после сохранения.</p>
-      <button id="discardPage" class="white full">Удалить черновик</button>`,
-      ()=>{persist();revisit()});
-    attachMarkdown('bodyText',model.markdown??md.source,md.parse);
+    showWriter({
+      id:'pageForm',name:'Редактор страницы',titleId:'pageTitle',title:model.title,textId:'bodyText',
+      text:model.markdown??md.source,parse:md.parse,
+      details:`<small id="state">${heading}</small>
+        <p class="sub">${md.protectedCount?'Вставки ⟦…⟧ сохраняются в исходном виде. Не удаляйте их. ':''}Изменения появятся в Confluence после сохранения.</p>
+        <button type="button" id="discardPage" class="white full">Удалить черновик</button>`
+    },()=>{persist();revisit()});
     let dirty=!!previous, timer;
     function build(){
       // Keep raw text, even while the user is in the middle of typing a Markdown construct.
@@ -162,6 +162,7 @@ async function editPage(p,revisit){
     }
     $('#pageForm').oninput=()=>{dirty=true;$('#state').textContent='Есть правки';clearTimeout(timer);timer=setTimeout(persist,350)};
     click('discardPage',()=>{
+      if(locked)return;
       persist();
       confirmLeave(()=>editPage(p,revisit),async()=>{delete editDrafts[key];await save('pageDraft',editDrafts);revisit()});
     });
@@ -206,15 +207,20 @@ async function openFile(a,revisit){
     const edited={};
     function render(){
       const items=data.entries,mdFile=!items&&/\.(md|markdown)$/i.test(data.name);
-      show('Редактор файла',`<form id="fileForm">
-        <div class="spread"><small>Версия ${esc(data.version)}</small><button class="primary" id="submit">Сохранить</button></div>
-        <h2>${esc(data.name)}</h2>
-        ${items?`<p class="sub">Можно править текстовые фрагменты и значения. Формулы не редактируются.</p><input type="search" id="findField" placeholder="Найти фрагмент или ячейку">
-          ${items.map((e,i)=>`<div class="office"><label for="f${i}">${esc(e.label)}</label><textarea class="part" id="f${i}" data-idx="${i}">${esc(edited[i]??e.value)}</textarea></div>`).join('')}`:
-          mdFile?markdownField('fileText','Markdown'):`<label for="fileText">Содержимое</label><textarea class="large mono" id="fileText" spellcheck="false">${esc(edited.text??data.text)}</textarea>`}
-        <p class="sub">Сохранение создаст новую версию вложения. При выходе без сохранения правки файла пропадут.</p>
-      </form>`,()=>Object.keys(edited).length?confirmLeave(render,revisit):revisit());
-      if(mdFile)attachMarkdown('fileText',edited.text??data.text);
+      const leave=()=>Object.keys(edited).length?confirmLeave(render,revisit):revisit();
+      const version='Версия '+esc(data.version);
+      const note='<p class="sub">Сохранение создаст новую версию вложения. При выходе без сохранения правки файла пропадут.</p>';
+      if(items){
+        show('Редактор файла',`<form id="fileForm">
+          <div class="spread"><small>${version}</small><button class="primary" id="submit">Сохранить</button></div>
+          <h2>${esc(data.name)}</h2>
+          <p class="sub">Можно править текстовые фрагменты и значения. Формулы не редактируются.</p><input type="search" id="findField" placeholder="Найти фрагмент или ячейку">
+          ${items.map((e,i)=>`<div class="office"><label for="f${i}">${esc(e.label)}</label><textarea class="part" id="f${i}" data-idx="${i}">${esc(edited[i]??e.value)}</textarea></div>`).join('')}
+          ${note}</form>`,leave);
+      }else{
+        showWriter({id:'fileForm',name:'Редактор файла',title:data.name,textId:'fileText',
+          text:edited.text??data.text,plainText:!mdFile,details:`<h2>${esc(data.name)}</h2><small>${version}</small>${note}`},leave);
+      }
       if(items)$('#findField').oninput=()=>{
         const q=val('findField').toLowerCase();
         document.querySelectorAll('.office').forEach(el=>el.hidden=!(el.textContent+' '+el.querySelector('textarea').value).toLowerCase().includes(q));

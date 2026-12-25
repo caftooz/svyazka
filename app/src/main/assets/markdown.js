@@ -181,7 +181,69 @@ const Markdown=(()=>{
   return {editor,parse,render};
 })();
 
-function markdownField(id,label,placeholder='Текст заметки…'){
+// A single flex column follows the WebView height as Android resizes it for the IME.
+// Keep the original inputs mounted so preview and settings do not reset selection or undo.
+let toolsVisible=true;
+function showWriter({id,name,titleId,title,maxTitle=255,optional=false,textId,text,placeholder,
+  action='Сохранить',details,parse=Markdown.parse,plainText=false},returnTo){
+  const titleControl=titleId?
+    `<input id="${titleId}" class="writerTitle" value="${esc(title)}" placeholder="${esc(name)}" aria-label="Название" maxlength="${maxTitle}" ${optional?'':'required'} enterkeyhint="next">`:
+    `<strong class="writerTitle">${esc(title)}</strong>`;
+  const controls=plainText?'':`
+    <button type="button" id="formatToggle" aria-label="Форматирование" aria-pressed="${toolsVisible}">Aa</button>
+    <button type="button" class="mdToggle" aria-label="Предпросмотр" aria-pressed="false">${icon('eye')}</button>`;
+  const body=plainText?`<div class="mdBox"><textarea id="${textId}" class="mono" aria-label="Содержимое" spellcheck="false"></textarea></div>`:
+    markdownField(textId,placeholder);
+  show(name,`<form id="${id}" aria-label="${esc(name)}" class="writer">
+    <div class="writerBar">
+      <button id="dismiss" type="button" aria-label="Назад">${icon('back')}</button>
+      ${titleControl}${controls}
+      <button id="writerOptions" type="button" aria-label="Параметры" aria-controls="writerDetails" aria-expanded="false">${icon('settings')}</button>
+      <button id="submit" class="writerSave" type="submit" aria-label="${esc(action)}" title="${esc(action)}">${icon('done')}</button>
+    </div>
+    <div id="writerDetails" hidden>${details}<button id="resumeWriting" type="button" class="soft full">К тексту</button></div>
+    ${body}</form>`,()=>{
+      if(!options.hidden){setOptions(false);return}
+      if(!plainText&&!$('.mdPreview').hidden){$('.mdToggle').click();return}
+      returnTo();
+    },true);
+  const options=$('#writerDetails'),box=$('.mdBox'),field=$('#'+textId);
+  let scroll=0;
+  function setOptions(open){
+    if(open)scroll=field.scrollTop;
+    options.hidden=!open;box.hidden=open;
+    $('#writerOptions').setAttribute('aria-expanded',String(open));
+    if(!open)field.scrollTop=scroll;
+  }
+  click('writerOptions',()=>setOptions(options.hidden));
+  click('resumeWriting',()=>setOptions(false));
+  if(titleId)$('#'+titleId).onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){
+      e.preventDefault();
+      if(!options.hidden)setOptions(false);
+      if(!plainText&&!$('.mdPreview').hidden)$('.mdToggle').click();
+      field.focus();
+    }
+  };
+  if(plainText)field.value=text;
+  else{
+    attachMarkdown(textId,text,parse);
+    click('formatToggle',()=>{
+      if(!options.hidden)setOptions(false);
+      toolsVisible=!toolsVisible;
+      $('#formatToggle').setAttribute('aria-pressed',String(toolsVisible));
+      $('.mdTools').hidden=!toolsVisible;
+      if(!toolsVisible)closeMenus();
+    });
+    $('#formatToggle').onmousedown=e=>e.preventDefault();
+    $('.mdTools').hidden=!toolsVisible;
+  }
+}
+function closeMenus(){
+  document.querySelectorAll('.mdTools [data-menu]').forEach(m=>m.hidden=true);
+  document.querySelectorAll('.mdTools [aria-expanded]').forEach(b=>b.setAttribute('aria-expanded','false'));
+}
+function markdownField(id,placeholder='Текст заметки…'){
   const paths={
     bullet:'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
     numbered:'M10 6h11M10 12h11M10 18h11M3 4l2-1v6M3 14c0-3 5-2 3 1l-3 4h4',
@@ -194,30 +256,32 @@ function markdownField(id,label,placeholder='Текст заметки…'){
   const tools=[['bold','Жирный','<b>B</b>'],['italic','Курсив','<i>I</i>'],['headers','Заголовок','H⌄'],['bullet','Маркированный список'],['numbered','Нумерованный список'],['link','Ссылка'],['more','Ещё']];
   const more=[['strike','Зачёркнутый','<s>S</s>'],['quote','Цитата'],['code','Код'],['fence','Блок кода'],['rule','Разделитель']];
   const levels=[1,2,3,4,5,6].map(i=>['h'+i,'Заголовок '+i,'H'+i]);
-  return `<div class="mdTitle spread"><label for="${id}">${label}</label><button class="mdToggle" type="button" aria-pressed="false">Предпросмотр</button></div>
-    <div class="mdBox"><div class="mdTools" role="toolbar" aria-label="Форматирование">
+  return `<div class="mdBox"><div class="mdTools" role="toolbar" aria-label="Форматирование">
     <div>${tools.map(button).join('')}</div>
     <div hidden data-menu="headers">${levels.map(button).join('')}</div>
     <div hidden data-menu="more">${more.map(button).join('')}</div></div>
-    <textarea id="${id}" placeholder="${placeholder}" autocapitalize="sentences"></textarea>
+    <textarea id="${id}" aria-label="Текст Markdown" placeholder="${esc(placeholder)}" autocapitalize="sentences"></textarea>
     <article hidden class="mdPreview"></article></div>`;
 }
 function attachMarkdown(id,value,parse=Markdown.parse){
   const area=$('#'+id),box=area.parentElement,tools=box.querySelector('.mdTools');
-  const toggle=box.previousElementSibling.querySelector('.mdToggle'),preview=box.querySelector('article');
+  const toggle=$('.mdToggle'),preview=box.querySelector('article');
   area.value=value;
   let scroll=0;
   toggle.onclick=()=>{
+    if(!$('#writerDetails').hidden)$('#resumeWriting').click();
     if(preview.hidden){
       try{preview.innerHTML=area.value.trim()?Markdown.render(parse(area.value)):'<small>Текст пока пуст</small>'}
       catch(e){notify(e.message);return}
       scroll=area.scrollTop;
       area.hidden=tools.hidden=true;preview.hidden=false;
-      toggle.textContent='Редактировать';preview.scrollTop=0;
+      closeMenus();toggle.innerHTML=icon('edit');preview.scrollTop=0;
     }else{
-      area.hidden=tools.hidden=false;preview.hidden=true;
-      toggle.textContent='Предпросмотр';area.scrollTop=scroll;
+      area.hidden=false;tools.hidden=!toolsVisible;preview.hidden=true;
+      toggle.innerHTML=icon('eye');area.scrollTop=scroll;
     }
+    $('#formatToggle').hidden=!preview.hidden;
+    toggle.setAttribute('aria-label',preview.hidden?'Предпросмотр':'Редактировать');
     toggle.setAttribute('aria-pressed',String(!preview.hidden));
   };
   function format(key){
@@ -287,6 +351,7 @@ function attachMarkdown(id,value,parse=Markdown.parse){
     }
     return replace(mark+s+mark,n,n+s.length);
   }
+  area.addEventListener('pointerdown',closeMenus);
   tools.onmousedown=e=>e.preventDefault();
   tools.onclick=e=>{const btn=e.target.closest('button');if(btn)format(btn.dataset.md)};
   area.onkeydown=e=>{

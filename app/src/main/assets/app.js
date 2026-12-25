@@ -1,6 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const glyphs={
+ eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ done:'M4 12l5 5L20 6',
  folder:'M3 5h7l2 3h9v12H3z',
  inbox:'M3 13l4-9h10l4 9v7H3zM3 13h5l2 3h4l2-3h5',
  trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
@@ -32,10 +34,11 @@ function notify(text){
   messageTimer=setTimeout(()=>$('#toast').hidden=true,3600);
 }
 function click(id,fn){const el=$('#'+id);if(el) el.onclick=()=>fn()}
-function show(title,body,returnTo=closePanel){
+function show(title,body,returnTo=closePanel,writer=false){
   back=returnTo; modal++; $('#toast').hidden=true;
   $('#panel').hidden=false; $('#shell').hidden=true;
-  $('#panel').innerHTML=`<header><span>${esc(title)}</span>${back?`<button aria-label="Закрыть" id="dismiss" class="icon">${icon('close')}</button>`:''}</header><div class="content">${body}<div class="red" id="notice" role="alert"></div></div>`;
+  const header=writer?'':`<header><span>${esc(title)}</span>${back?`<button aria-label="Закрыть" id="dismiss" class="icon">${icon('close')}</button>`:''}</header>`;
+  $('#panel').innerHTML=`${header}<div class="content${writer?' writing':''}">${body}<div class="red" id="notice" role="alert"></div></div>`;
   click('dismiss',goBack);
   return modal;
 }
@@ -53,7 +56,7 @@ function closePanel(){
 }
 async function run(button,fn){
   if(locked)return;
-  locked=true; const original=button.innerHTML;button.disabled=true;button.textContent='Подождите…';
+  locked=true; const original=button.innerHTML;button.disabled=true;button.textContent=button.closest('.writer')?'…':'Подождите…';
   const notice=$('#notice');if(notice)notice.textContent='';
   try{await fn()}catch(e){
     if(notice?.isConnected){notice.textContent=e.message;notice.scrollIntoView({block:'nearest'})}
@@ -268,23 +271,35 @@ function compose(d){
     drafts=drafts.filter(x=>x!==d);await save('drafts',drafts);
     await leave();
   };
-  show(d.published?'Метки идеи':'Новая идея',`<p class="muted">${demo?'Демо':esc(profile.spaceName)} / ${esc(profile.bank||'Главная страница')}</p>
-    <form>${field('title','Заголовок','Можно оставить пустым',d.title,'maxlength="230"')}
-    ${d.published?area('Идея',d.text):markdownField('text','Идея · Markdown','Что пришло в голову?')}
-    ${d.inbox?.supported?`<label class="row autoRow"><input id="removeSource" type="checkbox" ${d.removeSource?'checked':''}>Убрать строку из Inbox после публикации</label>`:''}
-    ${field('tags','Метки через запятую','турниры, рейтинг',d.tags,'maxlength="300"')}
-    <p class="sub">Метка idea добавится автоматически. Пробелы в метках заменяются дефисом.</p>
-    ${d.published?'<p class="surface">Страница уже создана. Осталось добавить метки.</p>':'<p class="muted" id="saved">Черновик сохраняется на телефоне</p>'}
-    ${primary(d.published?'Повторить добавление меток':demo?'Сохранить в демо':'Опубликовать в Confluence','send')}
-    </form><button class="white" id="discard">${d.published?'Убрать напоминание':'Удалить черновик'}</button>`,()=>{keep().catch(()=>{});leave()});
-  if(d.published){$('#title').readOnly=true;$('#text').readOnly=true}
-  else {attachMarkdown('text',d.text);if(!d.text)$('#text').focus()}
+  const tags=field('tags','Метки через запятую','турниры, рейтинг',d.tags,'maxlength="300"');
+  const source=d.inbox?.supported?`<label class="row autoRow"><input id="removeSource" type="checkbox" ${d.removeSource?'checked':''}>Убрать строку из Inbox после публикации</label>`:'';
+  const location=`<p class="muted">${demo?'Демо':esc(profile.spaceName)} / ${esc(profile.bank||'Главная страница')}</p>`;
+  const discard=`<button type="button" class="white full" id="discard">${d.published?'Убрать напоминание':'Удалить черновик'}</button>`;
+  const exit=()=>{keep().catch(()=>{});leave()};
+  if(d.published){
+    show('Метки идеи',`${location}<form>${field('title','Заголовок','',d.title,'readonly')}
+      ${area('Идея',d.text)}${source}${tags}
+      <p class="surface">Страница уже создана. Осталось добавить метки.</p>
+      ${primary('Повторить добавление меток','send')}</form>${discard}`,exit);
+    $('#text').readOnly=true;
+  }else{
+    showWriter({
+      id:'ideaForm',name:'Новая идея',titleId:'title',title:d.title,maxTitle:230,optional:true,
+      textId:'text',text:d.text,placeholder:'Что пришло в голову?',
+      action:demo?'Сохранить в демо':'Опубликовать в Confluence',
+      details:`${location}${source}${tags}
+        <p class="sub">Метка idea добавится автоматически. Пробелы в метках заменяются дефисом.</p>
+        <p class="muted" id="saved">Черновик сохраняется на телефоне</p>${discard}`
+    },exit);
+    if(!d.text)$('#text').focus();
+  }
   if(d.text&&!drafts.includes(d))keep().catch(()=>{});
   $('form').oninput=()=>{
     if(d.published)d.tags=val('tags');
     keep().then(()=>{if($('#saved'))$('#saved').textContent='Черновик сохранён на телефоне'}).catch(()=>{});
   };
   click('discard',()=>{
+    if(locked)return;
     show('Подтверждение',`<h2>${d.published?'Убрать напоминание?':'Удалить черновик?'}</h2><p class="sub">Данные на сайте не изменятся.</p><button id="yes" class="danger">Удалить с телефона</button><button id="no" class="white">Отмена</button>`,()=>compose(d));
     bind('yes',remove);click('no',()=>compose(d));
   });

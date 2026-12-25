@@ -211,26 +211,22 @@ function createDocument(parentId='',draft=null){
   function exit(){
     closePanel();if(tab===2)drawTree();
   }
-  show('Новая заметка',`<form id="documentForm">
-    <div class="spread"><small id="docSaved">${draft?'Черновик на телефоне':esc(profile.spaceName)}</small>
-      <button type="submit" class="primary" id="submit">${demo?'Создать':'Опубликовать'}</button></div>
+  showWriter({
+    id:'documentForm',name:'Новая заметка',titleId:'docTitle',title:d.title,textId:'docBody',text:d.text,
+    action:demo?'Создать':'Опубликовать',details:`
+    <small id="docSaved">${draft?'Черновик на телефоне':esc(profile.spaceName)}</small>
     <label for="docParent">Расположение</label>
     <select id="docParent">
       <option value="">Корень пространства</option>
       ${missing?`<option value="${esc(d.parentId)}" selected>Страница недоступна · выберите другую</option>`:''}
       ${parents.map(p=>`<option value="${esc(p.id)}" ${p.id===d.parentId?'selected':''}>${esc(p.path)}</option>`).join('')}
     </select>
-    <label for="docTitle">Название</label>
-    <div class="row"><button id="chooseEmoji" aria-label="Выбрать иконку" type="button" aria-expanded="false" aria-controls="emojiChoices">${esc(d.emoji)||icon('doc')}</button>
-      <input class="grow" id="docTitle" placeholder="Название заметки" maxlength="255" value="${esc(d.title)}" required></div>
+    <label for="chooseEmoji">Иконка заметки</label>
+    <button id="chooseEmoji" aria-label="Выбрать иконку" type="button" aria-expanded="false" aria-controls="emojiChoices">${esc(d.emoji)||icon('doc')}</button>
     <div hidden id="emojiChoices">${symbols.map((e,i)=>`<button type="button" aria-label="${e||'Стандартная иконка'}" data-symbol="${i}">${e||icon('doc')}</button>`).join('')}</div>
-    ${markdownField('docBody','Markdown')}
-    </form>
     <p class="sub">При закрытии текст останется в черновиках на этом устройстве.</p>
-    <button type="button" id="discardDocument" class="white">Удалить черновик</button>`,()=>{
-      keep().catch(()=>{});exit();
-    });
-  attachMarkdown('docBody',d.text);
+    <button type="button" id="discardDocument" class="white full">Удалить черновик</button>`
+  },()=>{keep().catch(()=>{});exit()});
   const form=$('#documentForm'),saved=$('#docSaved'),picker=$('#emojiChoices');
   function autosave(){
     saved.textContent='Сохранение…';
