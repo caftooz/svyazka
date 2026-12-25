@@ -28,7 +28,7 @@ const enc=encodeURIComponent;
 const stamp=()=>new Date().toISOString();
 const when=before=>new Date(Date.now()-before*60000).toISOString();
 const statusNames=['К выполнению','В работе','Готово'];
-const demoProfile={name:'Вы',me:'me',project:'VOL',projectName:'Волейбольная лига',space:'VOL',bank:'Банк идей',spaceName:'Волейбол'};
+const demoProfile={name:'Вы',me:'me',parent:'107',project:'VOL',projectName:'Волейбольная лига',space:'VOL',bank:'Банк идей',spaceName:'Волейбол'};
 function samples(){
   const pages=[
     ['Подбор команды для одиночных игроков','Игрок указывает позицию и уровень. Перед турниром собираем из одиночных заявок временные команды для микста.',8,'Миша','матчмейкинг'],
@@ -41,7 +41,10 @@ function samples(){
   const tasks=[
     ['Собрать форму регистрации',1,38,'Вы'],['Согласовать расписание игр',0,92,'Миша'],['Описать правила начисления очков',0,102,'Вы'],['Создать пространство проекта',2,500,'Миша']
   ].map(([title,group,time,author],i)=>({id:'VOL-'+(18-i),title,text:'Уточнить детали с командой и добавить результат в документацию.',group,status:statusNames[group],author,assignee:author,mine:author==='Вы',time:when(time),kind:'task',comments:[]}));
-  return {pages,tasks};
+  pages.push({id:'107',title:'Банк идей',text:'Заметки проекта и мысли на будущее.',time:when(600),author:'Вы',labels:[],kind:'page'});
+  for(const p of pages)if(p.labels.includes('idea'))p.parentId='107';
+  pages.push({id:'106',parentId:'107',title:'Inbox',text:'Тренировка перед первым матчем\nОбмен игроками между командами\nПриз зрительских симпатий',time:when(60),author:'Вы',labels:[],kind:'page'});
+  return {pages,tasks,hasTree:true};
 }
 const adf=text=>({type:'doc',version:1,content:text.split('\n').map(line=>({type:'paragraph',content:line?[{type:'text',text:line}]:[]}))});
 function plain(n){
@@ -86,13 +89,14 @@ async function pages(ideas,cursor,search=''){
 }
 async function publish(note){
   const {title,text,labels}=note;
+  const doc=Markdown.parse(text);
   if (demo){
-    const p={kind:'page',id:String(Date.now()),title,text,labels,time:stamp(),author:'Вы'};
+    const p={kind:'page',id:String(Date.now()),parentId:profile.parent,title,text:plain(doc).trim(),doc,labels,time:stamp(),author:'Вы'};
     fixture.pages.unshift(p); await save('demo',fixture); return p;
   }
-  const value=text.split('\n').map(line=>'<p>'+esc(line)+'</p>').join('');
+  const value=JSON.stringify(doc);
   const p=await api('/wiki/api/v2/pages',{spaceId:profile.spaceId,status:'current',title,
-    ...(profile.parent?{parentId:profile.parent}:{}),body:{representation:'storage',value}});
+    ...(profile.parent?{parentId:profile.parent}:{}),body:{representation:'atlas_doc_format',value}});
   return {kind:'page',id:String(p.id),title,text,time:stamp(),labels,author:profile.name};
 }
 async function label(p){
@@ -115,7 +119,7 @@ async function changeTask(item,action,value){
   if (demo) {
     let t=fixture.tasks.find(x=>x.id===item?.id);
     if (!t) {
-      t={id:'VOL-'+(fixture.tasks.length+15),kind:'task',status:statusNames[0],group:0,comments:[],mine:false,assignee:'Не назначена'};
+      t={id:'VOL-'+(1+Math.max(14,...fixture.tasks.map(x=>Number(x.id.split('-')[1])))),kind:'task',status:statusNames[0],group:0,comments:[],mine:false,assignee:'Не назначена'};
       fixture.tasks.unshift(t);
     }
     if (action==='transition') Object.assign(t,{group:Number(value),status:statusNames[value]});
@@ -160,7 +164,7 @@ function readable(html){
 }
 async function pageData(p){
   if (demo) p=fixture.pages.find(row=>row.id===p.id)||p;
-  if (demo) return {...p,html:'<div class="pre">'+esc(p.text)+'</div>'};
+  if (demo) return {...p,html:p.doc?Markdown.render(p.doc):'<div class="pre">'+esc(p.text)+'</div>'};
   const data=await api('/wiki/api/v2/pages/'+p.id+'?body-format=view');
   return {...p,title:data.title,html:readable(data.body?.view?.value||'')};
 }

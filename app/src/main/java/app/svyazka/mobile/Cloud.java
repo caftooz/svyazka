@@ -24,7 +24,7 @@ final class Cloud {
             http.setRequestProperty("Accept","application/json");
             if (auth != null) http.setRequestProperty("Authorization","Basic " +
                 Base64.getEncoder().encodeToString(auth.getBytes(UTF_8)));
-            if (!method.equals("GET")) {
+            if (method.equals("POST") || method.equals("PUT")) {
                 http.setRequestProperty("Content-Type","application/json; charset=utf-8");
                 http.setDoOutput(true);
                 byte[] data = payload.getBytes(UTF_8);
@@ -65,6 +65,14 @@ final class Cloud {
             }
             if (text.trim().isEmpty()) return "{}";
             if (!text.trim().startsWith("{")) throw new Problem("Ожидался JSON. Проверьте адрес сайта и доступ к API.");
+            // A paginated v2 response may carry the cursor only in its Link header.
+            if (method.equals("GET") && address.contains("/wiki/api/v2/spaces/") && address.contains("/pages?")) {
+                String link = http.getHeaderField("Link");
+                if(link != null) {
+                    java.util.regex.Matcher m=java.util.regex.Pattern.compile("<([^>]+)>;\\s*rel=\"?next").matcher(link);
+                    if(m.find())return new JSONObject(text).put("nextPageLink",m.group(1)).toString();
+                }
+            }
             return text;
         } finally { http.disconnect(); }
     }
@@ -73,11 +81,13 @@ final class Cloud {
         String route = path.split("\\?",2)[0];
         boolean jira = route.startsWith("/rest/api/3/");
         boolean read = route.matches("/rest/api/3/(myself|project/[A-Za-z0-9_]+|issue/createmeta/[A-Za-z0-9_]+/issuetypes|issue/[A-Za-z0-9_-]+(/(transitions|comment))?)")
-            || route.matches("/wiki/(api/v2/(spaces|pages/[0-9]+(/attachments)?|attachments(/(att)?[0-9]+)?)|rest/api/content/search)");
+            || route.matches("/wiki/(api/v2/(spaces|spaces/[0-9]+/pages|folders/[0-9]+|pages/[0-9]+(/attachments)?|attachments(/(att)?[0-9]+)?)|rest/api/content/search)");
         boolean create = route.matches("/rest/api/3/(search/jql|issue|issue/[A-Za-z0-9_-]+/(transitions|comment))")
             || route.matches("/wiki/(api/v2/pages|rest/api/content/[0-9]+/label)");
         boolean edit = route.matches("/rest/api/3/issue/[A-Za-z0-9_-]+|/wiki/api/v2/pages/[0-9]+");
-        if (!(method.equals("GET") && read || method.equals("POST") && create || method.equals("PUT") && edit)
+        // No purge, draft deletion, cascading deletes or arbitrary query parameters.
+        boolean remove = method.equals("DELETE") && path.matches("/rest/api/3/issue/[A-Za-z][A-Za-z0-9_]*-[0-9]+|/wiki/api/v2/pages/[0-9]+");
+        if (!(remove || method.equals("GET") && read || method.equals("POST") && create || method.equals("PUT") && edit)
             || path.contains("#") || path.contains("\\") || path.contains("\n") || path.contains("\r"))
             throw new Problem("Недопустимый запрос");
         String base = "https://" + cfg.getString("host");

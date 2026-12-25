@@ -1,6 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const glyphs={
+ inbox:'M3 13l4-9h10l4 9v7H3zM3 13h5l2 3h4l2-3h5',
+ trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
  idea:'M9 18h6m-5 3h4M8 15c0-2-3-3-3-7a7 7 0 0 1 14 0c0 4-3 5-3 7Z',
  task:'M14 4h6v16H4V4h5m0-2h6v4H9zM8 13l3 3 5-6',
  doc:'M5 2h9l5 5v15H5z M14 2v6h5M9 12h6m-6 4h4',
@@ -85,7 +87,7 @@ function setup(returnTo,renew=false){
     <label class="row"><input type="checkbox" id="scoped" checked>Два токена с ограниченными правами</label>
     <div id="permissions" class="sub"><details><summary>Какие разрешения выбрать?</summary>
        <p>Jira</p><code>read:jira-user<br>read:jira-work<br>write:jira-work</code>
-       <p>Confluence</p><code>read:space:confluence<br>read:page:confluence<br>write:page:confluence<br>search:confluence<br>write:confluence-content<br>read:attachment:confluence<br>write:attachment:confluence<br>read:content-details:confluence</code></details></div>
+       <p>Confluence</p><code>read:space:confluence<br>read:page:confluence<br>write:page:confluence<br>search:confluence<br>write:confluence-content<br>read:attachment:confluence<br>write:attachment:confluence<br>read:content-details:confluence<br>read:folder:confluence<br>delete:page:confluence</code></details></div>
     <button type="button" class="link" id="tokens">Создать токен в Atlassian ${icon('external')}</button>
     ${field('jiraToken','Токен Jira','','','type="password" required autocomplete="new-password"')}
     <div id="wikiField">${field('wikiToken','Токен Confluence','','','type="password" autocomplete="new-password"')}</div>
@@ -129,8 +131,18 @@ function settings(){
   });
 }
 async function begin(isDemo,cfg){
-  demo=isDemo; profile=demo?demoProfile:cfg;
-  if(demo)fixture=JSON.parse(await read('demo')||'null')||samples();
+  folded.clear();demo=isDemo; profile=demo?demoProfile:cfg;
+  if(demo){
+    fixture=JSON.parse(await read('demo')||'null')||samples();
+    // Upgrade the original demo once. Avoid resurrecting items the user deleted.
+    if(!fixture.hasTree){
+      const defaults=samples();
+      fixture.pages.push(...defaults.pages.filter(p=>['106','107'].includes(p.id)&&!fixture.pages.some(x=>x.id===p.id)));
+      for(const p of fixture.pages)if(p.labels.includes('idea')&&!p.parentId)p.parentId=demoProfile.parent;
+      fixture.hasTree=true;
+      await save('demo',fixture);
+    }
+  }
   drafts=JSON.parse(await read('drafts')||'[]');
   $('#account').innerHTML=logo+`<span>${esc(profile.projectName)}</span>${demo?'<small>Демо</small>':''}`;
   await startSync();switchTab(0);closePanel();
@@ -154,15 +166,16 @@ function drawTop(){
    <div class="row">${tab!==2?`<button class="icon" aria-label="Поиск" id="find">${icon('search')}</button>`:''}
    ${tab===1?`<button id="createTask" class="soft">${icon('plus')}Задача</button>`:''}</div></div>
    ${tab===0?`<button class="hero" id="newIdea">${orbit}<span><strong>Записать идею</strong><span class="small">${esc(profile.bank||profile.spaceName)} · idea</span></span><span class="plus">${icon('plus')}</span></button>`:''}
+   ${tab===0?`<button id="inbox" class="card inboxLink">${tile('inbox',1)}<span class="info"><strong>Inbox</strong><small>Короткие мысли · по одной на строку</small></span>${icon('arrow','arrow')}</button>`:''}
    ${tab===3?'<p class="sub">Последние изменения задач и страниц</p>':''}
    ${searchOpen?`<div class="search">${icon('search')}<input id="query" type="search" placeholder="${tab===2?'Название или текст страницы':'Поиск среди загруженных'}" value="${esc(query)}"></div>`:''}
    ${tab===2?'<button class="soft full" id="remote">Искать по всему пространству</button><div class="sub" id="scope"></div>':''}
    ${tabs.length?`<div class="tabs">${tabs.map((t,i)=>`<button class="${i===filter?'active':''}">${t}</button>`).join('')}</div>`:''}`;
-  click('newIdea',()=>capture(''));click('createTask',()=>editTask());
+  click('inbox',openInbox);click('newIdea',()=>capture(''));click('createTask',()=>editTask());
   click('find',()=>{searchOpen=!searchOpen;query='';drawTop();draw();$('#query')?.focus()});
   if($('#query'))$('#query').oninput=e=>{
     query=e.target.value;
-    if(serverQuery&&!query){serverQuery='';$('#scope').textContent='';load()}
+    if(serverQuery&&serverQuery!==query.trim()){serverQuery='';$('#scope').textContent='';load()}
     else draw();
   };
   if(tab===2){
@@ -182,7 +195,9 @@ async function load(more=false,silent=false){
   warning='';
   try{
     let result;
-    if(tab===3){
+    if(tab===2){
+      result=await documentTree(serverQuery,()=>n!==request);
+    }else if(tab===3){
       const combined=await Promise.allSettled([tasks(null,true),pages(false)]);
       result={rows:[]};
       for(const r of combined) if(r.status==='fulfilled')result.rows.push(...r.value.rows);
@@ -198,6 +213,7 @@ async function load(more=false,silent=false){
   draw();
 }
 function draw(){
+  if(tab===2){drawTree();return}
   const visible=rows.filter(p=>{
     if(tab===1&&(filter===1&&!p.mine||filter===2&&p.group!==1||filter===3&&p.group!==2))return false;
     if(tab===3&&filter===3&&(!p.author||p.authorId===profile.me||p.author===profile.name))return false;
@@ -230,10 +246,13 @@ function capture(text){
   compose({demo,title:'',tags:'',text,time:stamp()});
 }
 function compose(d){
+  const leave=async()=>{closePanel();draw();if(d.inbox&&$('#panel').hidden)await openInbox()};
+
   const keep=()=>{
     if(!d.published){
       d.title=$('#title').value;d.text=$('#text').value;d.tags=$('#tags').value;d.time=stamp();
     }
+    if($('#removeSource'))d.removeSource=$('#removeSource').checked;
     const showDraft=d.published||d.title.trim()||d.tags.trim()||d.text.trim();
     drafts=drafts.filter(x=>x!==d);
     if(showDraft)drafts.unshift(d);
@@ -241,18 +260,19 @@ function compose(d){
   };
   const remove=async()=>{
     drafts=drafts.filter(x=>x!==d);await save('drafts',drafts);
-    closePanel();draw();
+    await leave();
   };
   show(d.published?'Метки идеи':'Новая идея',`<p class="muted">${demo?'Демо':esc(profile.spaceName)} / ${esc(profile.bank||'Главная страница')}</p>
     <form>${field('title','Заголовок','Можно оставить пустым',d.title,'maxlength="230"')}
-    ${area('Идея',d.text,'Что пришло в голову?')}
+    ${d.published?area('Идея',d.text):markdownField('text','Идея · Markdown','Что пришло в голову?')}
+    ${d.inbox?.supported?`<label class="row autoRow"><input id="removeSource" type="checkbox" ${d.removeSource?'checked':''}>Убрать строку из Inbox после публикации</label>`:''}
     ${field('tags','Метки через запятую','турниры, рейтинг',d.tags,'maxlength="300"')}
     <p class="sub">Метка idea добавится автоматически. Пробелы в метках заменяются дефисом.</p>
     ${d.published?'<p class="surface">Страница уже создана. Осталось добавить метки.</p>':'<p class="muted" id="saved">Черновик сохраняется на телефоне</p>'}
     ${primary(d.published?'Повторить добавление меток':demo?'Сохранить в демо':'Опубликовать в Confluence','send')}
-    </form><button class="white" id="discard">${d.published?'Убрать напоминание':'Удалить черновик'}</button>`,()=>{keep().catch(()=>{});closePanel();draw()});
+    </form><button class="white" id="discard">${d.published?'Убрать напоминание':'Удалить черновик'}</button>`,()=>{keep().catch(()=>{});leave()});
   if(d.published){$('#title').readOnly=true;$('#text').readOnly=true}
-  else if(!d.text)$('#text').focus();
+  else {attachMarkdown('text',d.text);if(!d.text)$('#text').focus()}
   if(d.text&&!drafts.includes(d))keep().catch(()=>{});
   $('form').oninput=()=>{
     if(d.published)d.tags=val('tags');
@@ -263,7 +283,7 @@ function compose(d){
     bind('yes',remove);click('no',()=>compose(d));
   });
   submit(async()=>{
-    const title=val('title')||val('text').split('\n')[0].slice(0,90).trim();
+    const title=val('title')||plain(Markdown.parse(val('text'))).trim().split('\n')[0].slice(0,90).trim();
     if(!title)throw Error('Напишите идею или заголовок.');
     const labels=[...new Set(['idea',...val('tags').toLowerCase().split(/[,;]+/).map(x=>x.trim().replace(/\s+/g,'-')).filter(Boolean)])];
     if(labels.some(l=>!/^[\p{L}\p{N}_-]{1,80}$/u.test(l)))throw Error('В метках допустимы буквы, цифры, дефис и подчёркивание.');
@@ -271,11 +291,16 @@ function compose(d){
     try{
       await keep();
       if(!d.published){
-        const page=await publish({title,text:val('text'),labels});
+        const page=await publish({title,text:$('#text').value,labels});
         d.published=page.id;d.title=title;await keep();
       }
       await label({id:d.published,labels});
-      await remove();load();notify(demo?'Идея сохранена':'Страница опубликована');
+      let message=demo?'Идея сохранена':'Страница опубликована';
+      if(d.inbox&&d.removeSource){
+        try{await removeInboxSource(d.inbox);message='Заметка создана, строка убрана из Inbox'}
+        catch(e){message='Заметка создана. Проверьте строку в Inbox — '+e.message}
+      }
+      await remove();load();notify(message);
     }catch(e){
       if(d.published){compose(d);$('#notice').textContent=e.message}
       else {for(const f of $('form').elements)f.disabled=false;throw e}
@@ -300,7 +325,7 @@ async function openItem(p,returnTo=closePanel){
       <div class="kicker">Вложения</div><div id="attachments"><p class="sub">Загрузка…</p></div>${openButton()}`,returnTo);
     click('revise',()=>editPage(full,revisit));
     attachments(full,revisit);
-    external(full);
+    external(full);deleteControl(full,revisit,returnTo);
     document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>openItem({id:b.dataset.page,kind:'page'},()=>openItem(p,returnTo)));
   }catch(e){
     if(n===modal){show(title,empty(e.message,'<button class="soft" id="again">Обновить</button>')+openButton(),returnTo);click('again',()=>openItem(p,returnTo));external(p)}
@@ -316,7 +341,7 @@ function taskView(p,returnTo){
     ${openButton()}<div class="kicker">Комментарии</div>
     <form>${area('Новый комментарий','','Напишите сообщение…')}${primary('Отправить','send')}</form>
     ${p.comments?.map(c=>`<div class="surface"><div class="sub">${esc(c.author)} · ${relative(c.time)}</div><div class="pre">${esc(c.text)}</div></div>`).join('')??'<p class="sub">Комментарии недоступны</p>'}`,returnTo);
-  external(p);
+  external(p);deleteControl(p,revisit,returnTo);
   click('edit',()=>editTask(p,revisit));
   bind('move',async()=>{await changeTask(p,'transition',val('step'));load();revisit()});
   submit(async()=>{if(!val('text'))throw Error('Введите текст');await changeTask(p,'comment',val('text'));load();revisit()});
@@ -358,3 +383,26 @@ async function start(){
   Device.ready();checkUpdate(false);
 }
 start();
+
+function deleteControl(p,revisit,returnTo){
+  const task=p.kind==='task',label=task?'Удалить задачу':'Удалить заметку';
+  $('#notice').insertAdjacentHTML('beforebegin',`<button id="deleteItem" class="danger">${icon('trash')}${label}</button>`);
+  click('deleteItem',()=>{
+    const draft=!task&&editDrafts[docKey(p.id)];
+    const effect=demo?'Запись исчезнет из демо.':task?'Задача будет удалена из Jira. Отменить удаление в приложении нельзя. Задачи с подзадачами не удаляются.':'Страница переместится в корзину Confluence.';
+    show('Подтверждение',`<h2>${label}?</h2><div class="surface">${task?esc(p.id)+' · ':''}${esc(p.title)}</div>
+      <p class="sub">${effect}${draft?' Локальный черновик этой страницы тоже будет удалён.':''}</p>
+      <button class="white" id="cancelDelete">Отмена</button>
+      <button class="danger" id="confirmDelete">${icon('trash')}${label}</button>`,revisit);
+    click('cancelDelete',revisit);
+    bind('confirmDelete',async()=>{
+      if(demo){
+        const group=task?'tasks':'pages';
+        const updated={...fixture,[group]:fixture[group].filter(x=>x.id!==p.id)};
+        await save('demo',updated);fixture=updated;
+      }else await api((task?'/rest/api/3/issue/':'/wiki/api/v2/pages/')+p.id,undefined,'DELETE');
+      if(draft){delete editDrafts[docKey(p.id)];await save('pageDraft',editDrafts)}
+      returnTo();load();notify(task?'Задача удалена':'Заметка удалена');
+    });
+  });
+}

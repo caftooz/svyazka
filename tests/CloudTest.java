@@ -23,6 +23,9 @@ public final class CloudTest {
         public Certificate[] getLocalCertificates(){return null;}
         public OutputStream getOutputStream(){return new ByteArrayOutputStream();}
         public int getResponseCode(){return status;}
+        public String getHeaderField(String key){
+            return key.equals("Link")?"</wiki/api/v2/spaces/24/pages?cursor=more>; rel=\"next\"":null;
+        }
         public InputStream getInputStream(){
             String url=getURL().toExternalForm();
             String auth=getRequestProperty("Authorization");
@@ -69,7 +72,15 @@ public final class CloudTest {
             Cloud.call(cfg,"GET","/rest/api/3/issue/createmeta/VOL/issuetypes?maxResults=100","");
             Cloud.call(cfg,"POST","/rest/api/3/issue/VOL-5/transitions","{}");
             Cloud.call(cfg,"POST","/rest/api/3/issue/VOL-5/comment","{}");
-            refuse(()->Cloud.call(cfg,"DELETE","/rest/api/3/issue/VOL-5",""));
+            assert Cloud.call(cfg,"GET","/wiki/api/v2/spaces/24/pages?depth=all","").contains("cursor=more");
+            Cloud.call(cfg,"GET","/wiki/api/v2/folders/12","");
+            status=204;
+            Cloud.call(cfg,"DELETE","/rest/api/3/issue/VOL-5","");
+            Cloud.call(cfg,"DELETE","/wiki/api/v2/pages/50","");
+            status=200;
+            refuse(()->Cloud.call(cfg,"DELETE","/rest/api/3/issue/VOL-5?deleteSubtasks=true",""));
+            refuse(()->Cloud.call(cfg,"DELETE","/wiki/api/v2/pages/50?purge=true",""));
+            refuse(()->Cloud.call(cfg,"DELETE","/wiki/api/v2/spaces/24",""));
             refuse(()->Cloud.call(cfg,"POST","/rest/api/3/project/VOL",""));
             refuse(()->Cloud.connect(c.put("host","team.atlassian.net.example.org")));
             for(int code:new int[]{301,401,403,429,500}){

@@ -133,3 +133,58 @@ textarea.part{min-height:56px;height:76px;line-height:1.45}
 #available .red{margin:12px 0 0}
 #available .primary{background:#167657}
 @media(max-width:365px){#upgrade{padding:10px 8px;font-size:12px}#upgrade .row{gap:4px}}
+.mdTitle{margin:6px 0 0}
+.mdTitle label{margin:0}
+.mdToggle{font-size:13px;color:var(--blue)}
+.mdBox{border:1px solid #dfe4ef;border-radius:16px;background:#fff;--height:clamp(155px,36vh,460px)}
+#pageForm .mdBox,#fileForm .mdBox{--height:clamp(180px,46vh,570px)}
+.mdBox:focus-within{border-color:#96a4ff;box-shadow:0 0 0 2px #354be110}
+.mdTools{position:sticky;top:0;background:#f9faff;border-radius:16px 16px 0 0;z-index:1}
+#pageForm .mdTools,#fileForm .mdTools{top:45px}
+.mdTools>div{display:flex;padding:1px 3px;border-bottom:1px solid var(--line)}
+.mdTools button{flex:1;min-width:0;font:600 16px/1 Arial;color:#333f5d;border-radius:10px;touch-action:manipulation}
+.mdTools svg{width:20px;height:20px}
+.mdTools b{font-size:19px}.mdTools i{font:italic 700 21px Georgia,serif}
+.mdTools button:active,.mdTools button[aria-expanded=true]{background:var(--light);color:var(--blue)}
+.mdBox textarea,.mdBox article{height:var(--height);border:0;box-shadow:none;padding:15px;margin:0;resize:none;line-height:1.55;border-radius:0 0 16px 16px}
+.mdBox textarea{caret-color:var(--blue);tab-size:2}
+.mdBox textarea::selection{background:#ced6ff}
+.mdBox article{height:calc(var(--height) + 47px);border-radius:16px}
+article blockquote{margin:12px 0;border-left:3px solid #8291f9;padding:1px 12px;color:#4f5973}
+article ul,article ol{padding-left:24px}
+article li p{margin:3px 0}
+article code{font-size:.92em;background:var(--bg);border-radius:4px;padding:2px 4px}
+article u{color:var(--blue)}
+article h1{font-size:25px}article h3{font-size:18px}
+.tree{background:#fff;border-radius:18px;border:1px solid var(--line);overflow:hidden}
+.treeHead{min-height:44px;padding:0 3px}
+.treeRow{display:flex;align-items:center;border-bottom:1px solid #eef0f6;position:relative}
+.treeRow:last-child{border-bottom:0}
+.treeRow[data-level="1"]{margin-left:17px}
+.treeRow[data-level="2"]{margin-left:34px}
+.treeRow[data-level="3"]{margin-left:51px}
+.treeRow[data-level="4"]{margin-left:68px}
+.treeRow[data-level="5"]{margin-left:85px}
+.treeRow[data-level="6"]{margin-left:102px}
+.treeRow.nested{border-left:1px solid #e3e7f6}
+.treeSpace,.treeArrow{width:37px;flex-shrink:0;color:#586584}
+.treeArrow svg{width:18px}
+.treeArrow[aria-expanded=true] svg{transform:rotate(90deg)}
+.treeTitle{flex:1;min-width:0;text-align:left;justify-content:flex-start;padding:12px 12px 12px 0;min-height:53px}
+.treeTitle span{flex:1;overflow-wrap:anywhere}
+.treeRow.nested .treeTitle{font-weight:500}
+.treeRow.hit .treeTitle{color:var(--blue);font-weight:700}
+.treeTitle svg{width:19px;color:#6276ed}
+.treeTitle.folder svg{color:#23876f}
+.treeTitle small{padding:1px 7px;background:var(--bg);border-radius:8px}
+.inboxLink{margin:12px 0;padding:13px 15px}
+.inboxLink .info{gap:2px}
+.quick{margin:20px 0 6px}
+.quick input{min-width:0}
+form.quick>.primary{width:50px;flex-shrink:0;margin:0;padding:0}
+.thoughts{border:1px solid var(--line);border-radius:18px;background:white;overflow:hidden}
+.thought{width:100%;text-align:left;padding:16px 13px;gap:12px;font-weight:500;line-height:1.55;overflow-wrap:anywhere;display:flex}
+.thought+.thought{border-top:1px solid var(--line)}
+.thought>span:first-child{color:#727e99;min-width:18px;font-size:13px;text-align:center}
+.thought svg,#inboxPage svg{width:17px}
+.thought svg{color:#8592ae}

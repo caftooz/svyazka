@@ -1,6 +1,6 @@
 'use strict';
 let prefs={auto:true,interval:60},syncTimer,lastSync=0,syncBusy=false,editDrafts={};
-let checkBusy=false,updateVersion='',checkProblem='',installed='1.2',lastChecked=0,download=-1,downloadVersion='',lastRequest=0;
+let checkBusy=false,updateVersion='',checkProblem='',installed='1.3',lastChecked=0,download=-1,downloadVersion='',lastRequest=0;
 function resetSync(){
   clearInterval(syncTimer);
   prefs={interval:60,auto:prefs.auto}; editDrafts={}; lastSync=0;
@@ -118,28 +118,6 @@ async function commitPage(p,s){
     body:{representation:'atlas_doc_format',value:JSON.stringify(s.doc)},
     version:{number:s.version+1,message:'Изменено в приложении «Связка»'}},'PUT');
 }
-function docFields(doc){
-  const fields=[];
-  // Visit only known text containers. Extension nodes and unsupported elements stay intact.
-  const allowed=['doc','paragraph','heading','blockquote','codeBlock','table','tableRow','tableCell','tableHeader','bulletList','orderedList','listItem','taskList','taskItem','panel','layoutSection','layoutColumn','expand','nestedExpand','decisionList','decisionItem'];
-  function visit(n,ctx){
-    if(!allowed.includes(n.type))return;
-    const label=({heading:'Заголовок',codeBlock:'Код',tableCell:'Ячейка',tableHeader:'Шапка таблицы',listItem:'Пункт списка',taskItem:'Задача',blockquote:'Цитата'})[n.type]||ctx;
-    if(['paragraph','heading','codeBlock'].includes(n.type)&&!n.content?.length)
-      fields.push({label,value:'',put:v=>{if(v)n.content=[{type:'text',text:v}]}});
-    for(const child of n.content||[]){
-      if(child.type==='text'){
-        const marks=(child.marks||[]).map(m=>({strong:'жирный',em:'курсив',link:'ссылка',code:'код'})[m.type]).filter(Boolean);
-        fields.push({label:[label,...marks].join(' · '),value:child.text,put:v=>{
-          if(v)child.text=v;
-          else n.content=n.content.filter(x=>x!==child);
-        }});
-      }else visit(child,label);
-    }
-  }
-  visit(doc,'Абзац');
-  return fields;
-}
 function confirmLeave(resume,discard,text='Несохранённые изменения пропадут.'){
   show('Закрыть редактор?',`<h2>Выйти без сохранения?</h2><p class="sub">${esc(text)}</p>
     <button class="primary" id="continueEditing">Продолжить редактирование</button><button class="danger" id="dropChanges">Выйти без сохранения</button>`,resume);
@@ -155,32 +133,26 @@ async function editPage(p,revisit){
     if(previous&&previous.version!==original.version){
       show('Конфликт версий',`<h2>Страница уже изменилась</h2>
        <p class="sub">Скопируйте нужные фрагменты черновика перед переходом к актуальной версии.</p>
-       <div class="surface pre">${esc(previous.title+'\n\n'+plain(previous.doc))}</div>
+       <div class="surface pre">${esc(previous.title+'\n\n'+(previous.markdown??plain(previous.doc)))}</div>
        <button class="danger" id="latest">Удалить черновик и открыть свежую версию</button>`,revisit);
       bind('latest',async()=>{delete editDrafts[key];await save('pageDraft',editDrafts);editPage(p,revisit)});
       return;
     }
     const model=previous||original;
-    const easy=simple(model.doc)&&model.doc.content.every(x=>!Object.keys(x.attrs||{}).length);
-    const fields=easy?[]:docFields(model.doc);
+    const md=Markdown.editor(model.doc||original.doc);
     const heading=previous?'Локальный черновик':'Версия '+model.version;
     show('Редактор страницы',`<form id="pageForm"><div class="spread"><small id="state">${heading}</small><button class="primary" id="submit" type="submit">Сохранить</button></div>
       ${field('pageTitle','Название','Название страницы',model.title,'maxlength="255" required')}
-      ${easy?`<label for="bodyText">Текст</label><textarea class="large" id="bodyText">${esc(plain(model.doc).replace(/\n$/,''))}</textarea>`:
-        `<p class="sub">Текст разбит по форматированию. Ссылки, таблицы и макросы остаются на своих местах.</p>
-        ${fields.map((f,i)=>`<label for="part${i}">${esc(f.label)} · ${i+1}</label><textarea id="part${i}" class="part">${esc(f.value)}</textarea>`).join('')}
-        <label for="extra">Добавить в конец</label><textarea id="extra" placeholder="Новые абзацы"></textarea>`}
-      </form><p class="sub">Изменения будут видны в Confluence после сохранения.</p>
+      ${markdownField('bodyText','Markdown')}
+      </form><p class="sub">${md.protectedCount?'Вставки ⟦…⟧ сохраняются в исходном виде. Не удаляйте их. ':' '}Изменения появятся в Confluence после сохранения.</p>
       <button id="discardPage" class="white full">Удалить черновик</button>`,
       ()=>{persist();revisit()});
+    attachMarkdown('bodyText',model.markdown??md.source,md.parse);
     let dirty=!!previous, timer;
     function build(){
-      const doc=easy?{...model.doc,content:adf($('#bodyText').value).content}:clone(model.doc);
-      if(!easy){
-        docFields(doc).forEach((f,i)=>{const v=$('#part'+i).value;if(v!==f.value)f.put(v)});
-        if(val('extra'))doc.content.push(...adf($('#extra').value).content);
-      }
-      return {title:val('pageTitle'),doc,version:model.version};
+      // Keep raw text, even while the user is in the middle of typing a Markdown construct.
+      return {title:$('#pageTitle').value,markdown:$('#bodyText').value,version:model.version,
+        ...(previous?.doc?{doc:previous.doc}:{})};
     }
     function persist(){
       clearTimeout(timer);
@@ -200,7 +172,8 @@ async function editPage(p,revisit){
       const next=build();editDrafts[key]=next;
       const fields=[...$('#pageForm').elements];fields.forEach(el=>el.disabled=true);
       try{
-        await save('pageDraft',editDrafts);await commitPage(p,next);
+        await save('pageDraft',editDrafts);
+        await commitPage(p,{title:next.title.trim(),version:next.version,doc:md.parse(next.markdown)});
         delete editDrafts[key];await save('pageDraft',editDrafts);
         load();revisit();notify(demo?'Демо обновлено':'Страница сохранена');
       }finally{fields.forEach(el=>el.disabled=false)}
@@ -232,15 +205,16 @@ async function openFile(a,revisit){
     if(modal!==n)return;
     const edited={};
     function render(){
-      const items=data.entries;
+      const items=data.entries,mdFile=!items&&/\.(md|markdown)$/i.test(data.name);
       show('Редактор файла',`<form id="fileForm">
         <div class="spread"><small>Версия ${esc(data.version)}</small><button class="primary" id="submit">Сохранить</button></div>
         <h2>${esc(data.name)}</h2>
         ${items?`<p class="sub">Можно править текстовые фрагменты и значения. Формулы не редактируются.</p><input type="search" id="findField" placeholder="Найти фрагмент или ячейку">
           ${items.map((e,i)=>`<div class="office"><label for="f${i}">${esc(e.label)}</label><textarea class="part" id="f${i}" data-idx="${i}">${esc(edited[i]??e.value)}</textarea></div>`).join('')}`:
-          `<label for="fileText">Содержимое</label><textarea class="large mono" id="fileText" spellcheck="false">${esc(edited.text??data.text)}</textarea>`}
+          mdFile?markdownField('fileText','Markdown'):`<label for="fileText">Содержимое</label><textarea class="large mono" id="fileText" spellcheck="false">${esc(edited.text??data.text)}</textarea>`}
         <p class="sub">Сохранение создаст новую версию вложения. При выходе без сохранения правки файла пропадут.</p>
       </form>`,()=>Object.keys(edited).length?confirmLeave(render,revisit):revisit());
+      if(mdFile)attachMarkdown('fileText',edited.text??data.text);
       if(items)$('#findField').oninput=()=>{
         const q=val('findField').toLowerCase();
         document.querySelectorAll('.office').forEach(el=>el.hidden=!(el.textContent+' '+el.querySelector('textarea').value).toLowerCase().includes(q));

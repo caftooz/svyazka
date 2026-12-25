@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
                 if (url.startsWith(ORIGIN)) {
                     String file = url.substring(ORIGIN.length());
                     String mime = file.endsWith(".js") ? "application/javascript" : file.endsWith(".css") ? "text/css" : "text/html";
-                    if (file.matches("index\\.html|app\\.css|app\\.js|data\\.js|editor\\.js")) try {
+                    if (file.matches("index\\.html|documents\\.js|inbox\\.js|app\\.css|app\\.js|data\\.js|editor\\.js|markdown\\.js|markdown-it\\.min\\.js")) try {
                         return new WebResourceResponse(mime,"UTF-8",getAssets().open(file));
                     } catch (IOException ignored) {}
                 }
