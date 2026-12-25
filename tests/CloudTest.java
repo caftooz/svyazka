@@ -74,6 +74,12 @@ public final class CloudTest {
             Cloud.call(cfg,"POST","/rest/api/3/issue/VOL-5/comment","{}");
             assert Cloud.call(cfg,"GET","/wiki/api/v2/spaces/24/pages?depth=all","").contains("cursor=more");
             Cloud.call(cfg,"GET","/wiki/api/v2/folders/12","");
+            Cloud.call(cfg,"GET","/wiki/api/v2/pages/50/properties?key=emoji-title-published","");
+            Cloud.call(cfg,"POST","/wiki/api/v2/pages?root-level=true","{}");
+            JSONObject property = new JSONObject().put("key","emoji-title-published").put("value","1f4da");
+            Cloud.call(cfg,"POST","/wiki/api/v2/pages/50/properties",property.toString());
+            refuse(()->Cloud.call(cfg,"GET","/wiki/api/v2/pages/50/properties?key=other",""));
+            refuse(()->Cloud.call(cfg,"POST","/wiki/api/v2/pages/50/properties",property.put("key","other").toString()));
             status=204;
             Cloud.call(cfg,"DELETE","/rest/api/3/issue/VOL-5","");
             Cloud.call(cfg,"DELETE","/wiki/api/v2/pages/50","");

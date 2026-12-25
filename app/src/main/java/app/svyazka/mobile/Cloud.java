@@ -84,6 +84,13 @@ final class Cloud {
             || route.matches("/wiki/(api/v2/(spaces|spaces/[0-9]+/pages|folders/[0-9]+|pages/[0-9]+(/attachments)?|attachments(/(att)?[0-9]+)?)|rest/api/content/search)");
         boolean create = route.matches("/rest/api/3/(search/jql|issue|issue/[A-Za-z0-9_-]+/(transitions|comment))")
             || route.matches("/wiki/(api/v2/pages|rest/api/content/[0-9]+/label)");
+        // Only the published title emoji can be requested or created through this route.
+        if(path.matches("/wiki/api/v2/pages/[0-9]+/properties[?]key=emoji-title-published"))read=true;
+        if(method.equals("POST") && path.matches("/wiki/api/v2/pages/[0-9]+/properties")){
+            JSONObject property = new JSONObject(data);
+            create = property.length()==2 && "emoji-title-published".equals(property.optString("key"))
+                && property.optString("value").matches("[0-9a-f]{4,6}(-[0-9a-f]{4,6}){0,12}");
+        }
         boolean edit = route.matches("/rest/api/3/issue/[A-Za-z0-9_-]+|/wiki/api/v2/pages/[0-9]+");
         // No purge, draft deletion, cascading deletes or arbitrary query parameters.
         boolean remove = method.equals("DELETE") && path.matches("/rest/api/3/issue/[A-Za-z][A-Za-z0-9_]*-[0-9]+|/wiki/api/v2/pages/[0-9]+");

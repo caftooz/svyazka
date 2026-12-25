@@ -1,6 +1,6 @@
 'use strict';
 let prefs={auto:true,interval:60},syncTimer,lastSync=0,syncBusy=false,editDrafts={};
-let checkBusy=false,updateVersion='',checkProblem='',installed='1.3',lastChecked=0,download=-1,downloadVersion='',lastRequest=0;
+let checkBusy=false,updateVersion='',checkProblem='',installed='1.4',lastChecked=0,download=-1,downloadVersion='',lastRequest=0;
 function resetSync(){
   clearInterval(syncTimer);
   prefs={interval:60,auto:prefs.auto}; editDrafts={}; lastSync=0;

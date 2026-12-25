@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const glyphs={
+ folder:'M3 5h7l2 3h9v12H3z',
  inbox:'M3 13l4-9h10l4 9v7H3zM3 13h5l2 3h4l2-3h5',
  trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
  idea:'M9 18h6m-5 3h4M8 15c0-2-3-3-3-7a7 7 0 0 1 14 0c0 4-3 5-3 7Z',
@@ -42,7 +43,7 @@ function goBack(){
   if(locked) return true;
   if(!$('#panel').hidden){if(!back)return false;back();return true}
   if(serverQuery){switchTab(tab);return true}
-  if(searchOpen||filter||query){searchOpen=false;filter=0;query='';drawTop();draw();return true}
+  if((searchOpen&&tab!==2)||filter||query){searchOpen=tab===2;filter=0;query='';drawTop();draw();return true}
   if(tab!==0){switchTab(0);return true}
   return false;
 }
@@ -127,11 +128,11 @@ function settings(){
   click('clear',()=>{
     show('Выход',`<h2>Удалить локальные данные?</h2><p class="sub">Черновиков на устройстве — ${drafts.length+Object.keys(editDrafts).length}. Восстановить их после выхода не получится.</p><button class="danger" id="confirm">Удалить и выйти</button><button class="white" id="cancel">Отмена</button>`,settings);
     click('cancel',settings);
-    bind('confirm',async()=>{await writeChain;await call('clear');resetSync();request++;drafts=[];rows=[];profile=null;fixture=null;$('#list').innerHTML='';welcome()});
+    bind('confirm',async()=>{await writeChain;await call('clear');resetSync();resetPageIcons();request++;drafts=[];rows=[];profile=null;fixture=null;$('#list').innerHTML='';welcome()});
   });
 }
 async function begin(isDemo,cfg){
-  folded.clear();demo=isDemo; profile=demo?demoProfile:cfg;
+  openBranches.clear();resetPageIcons();demo=isDemo; profile=demo?demoProfile:cfg;
   if(demo){
     fixture=JSON.parse(await read('demo')||'null')||samples();
     // Upgrade the original demo once. Avoid resurrecting items the user deleted.
@@ -154,6 +155,8 @@ function relative(time){
   return mins<1?'только что':mins<60?mins+' мин назад':mins<1440?Math.floor(mins/60)+' ч назад':d.toLocaleDateString('ru',{day:'numeric',month:'short'});
 }
 function switchTab(index){
+  if(index!==tab)openBranches.clear();
+  stopPageIcons();
   tab=index;serverQuery='';filter=0;query='';searchOpen=tab===2;
   $('main').scrollTop=0;
   $('nav').innerHTML=sections.map((s,i)=>`<button class="${tab===i?'active':''}"><span>${icon(icons[i])}</span>${s}</button>`).join('');
@@ -164,11 +167,12 @@ function drawTop(){
   const tabs=[[],['Все','Мои','В работе','Готово'],[],['Всё','Jira','Confluence','Коллеги']][tab];
   $('#top').innerHTML=`<div class="spread title"><h1>${sections[tab]}</h1>
    <div class="row">${tab!==2?`<button class="icon" aria-label="Поиск" id="find">${icon('search')}</button>`:''}
+   ${tab===2?`<button id="newDocument" class="soft" aria-label="Создать заметку" disabled>${icon('plus')}Заметка</button>`:''}
    ${tab===1?`<button id="createTask" class="soft">${icon('plus')}Задача</button>`:''}</div></div>
    ${tab===0?`<button class="hero" id="newIdea">${orbit}<span><strong>Записать идею</strong><span class="small">${esc(profile.bank||profile.spaceName)} · idea</span></span><span class="plus">${icon('plus')}</span></button>`:''}
    ${tab===0?`<button id="inbox" class="card inboxLink">${tile('inbox',1)}<span class="info"><strong>Inbox</strong><small>Короткие мысли · по одной на строку</small></span>${icon('arrow','arrow')}</button>`:''}
    ${tab===3?'<p class="sub">Последние изменения задач и страниц</p>':''}
-   ${searchOpen?`<div class="search">${icon('search')}<input id="query" type="search" placeholder="${tab===2?'Название или текст страницы':'Поиск среди загруженных'}" value="${esc(query)}"></div>`:''}
+   ${searchOpen?`<div class="search">${icon('search')}<input id="query" type="search" placeholder="${tab===2?'Название или текст':'Поиск среди загруженных'}" value="${esc(query)}"></div>`:''}
    ${tab===2?'<button class="soft full" id="remote">Искать по всему пространству</button><div class="sub" id="scope"></div>':''}
    ${tabs.length?`<div class="tabs">${tabs.map((t,i)=>`<button class="${i===filter?'active':''}">${t}</button>`).join('')}</div>`:''}`;
   click('inbox',openInbox);click('newIdea',()=>capture(''));click('createTask',()=>editTask());
@@ -179,6 +183,7 @@ function drawTop(){
     else draw();
   };
   if(tab===2){
+    click('newDocument',()=>createDocument());
     click('remote',()=>{
       if(!query.trim()){notify('Введите слова для поиска');return}
       serverQuery=query.trim();$('#scope').textContent='Результаты для «'+serverQuery+'»';
@@ -190,6 +195,7 @@ function drawTop(){
 }
 async function load(more=false,silent=false){
   const n=++request;
+  if(tab===2&&!silent){stopPageIcons();$('#newDocument').disabled=true}
   if(!more&&!silent){rows=[];next=null;$('#list').innerHTML=loading()}
   else if(more&&$('#more'))$('#more').disabled=true;
   warning='';
@@ -221,7 +227,7 @@ function draw(){
     if(serverQuery&&query.trim()===serverQuery)return true;
     return [p.title,p.id,p.author,p.assignee,...(p.labels||[])].join(' ').toLowerCase().includes(query.trim().toLowerCase());
   });
-  const mine=drafts.filter(d=>d.demo===demo);
+  const mine=drafts.filter(d=>d.demo===demo&&d.kind!=='document');
   const local=tab===0&&mine.length?'<div class="kicker">На телефоне</div>'+mine.map((d,i)=>`<button class="card draft">${tile('edit',3)}<span class="info"><strong>${esc(d.title||d.text.slice(0,55)||'Без названия')}</strong><small>${d.published?'Страница создана · добавить метки':'Черновик · '+relative(d.time)}</small></span>${icon('arrow','arrow')}</button>`).join(''):'';
   $('#list').innerHTML=local+(tab===0?'<div class="kicker">Последние идеи</div>':'')+
     (warning?`<div class="surface">${esc(warning)}<br><button class="link" id="retry">Повторить</button></div>`:'')+
@@ -369,7 +375,7 @@ async function editTask(p=null,returnTo=closePanel){
 }
 async function start(){
   $('#refresh').innerHTML=icon('refresh');$('#settings').innerHTML=icon('settings');
-  click('settings',settings);click('account',settings);click('refresh',()=>load());
+  click('settings',settings);click('account',settings);click('refresh',()=>{if(tab===2)resetPageIcons();load()});
   try{
     const cfg=await call('init');
     prefs.auto=cfg.automatic??true;installed=cfg.installed||installed;lastChecked=cfg.checked||0;

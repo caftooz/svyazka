@@ -88,15 +88,17 @@ async function pages(ideas,cursor,search=''){
     next:next?new URL(next,'https://local.invalid').searchParams.get('cursor'):null};
 }
 async function publish(note){
-  const {title,text,labels}=note;
+  const {title,text,labels,parentId=profile.parent,emoji}=note;
   const doc=Markdown.parse(text);
   if (demo){
-    const p={kind:'page',id:String(Date.now()),parentId:profile.parent,title,text:plain(doc).trim(),doc,labels,time:stamp(),author:'Вы'};
-    fixture.pages.unshift(p); await save('demo',fixture); return p;
+    const p={kind:'page',id:String(Date.now()),parentId,emoji,title,text:plain(doc).trim(),doc,labels,time:stamp(),author:'Вы'};
+    const updated={...fixture,pages:[p,...fixture.pages]};
+    await save('demo',updated);fixture=updated;return p;
   }
   const value=JSON.stringify(doc);
-  const p=await api('/wiki/api/v2/pages',{spaceId:profile.spaceId,status:'current',title,
-    ...(profile.parent?{parentId:profile.parent}:{}),body:{representation:'atlas_doc_format',value}});
+  const rootLevel=parentId===''&&note.kind==='document';
+  const p=await api('/wiki/api/v2/pages'+(rootLevel?'?root-level=true':''),{spaceId:profile.spaceId,status:'current',title,
+    ...(parentId?{parentId}:{}),body:{representation:'atlas_doc_format',value}});
   return {kind:'page',id:String(p.id),title,text,time:stamp(),labels,author:profile.name};
 }
 async function label(p){

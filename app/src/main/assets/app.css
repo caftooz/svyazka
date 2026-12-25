@@ -188,3 +188,20 @@ form.quick>.primary{width:50px;flex-shrink:0;margin:0;padding:0}
 .thought>span:first-child{color:#727e99;min-width:18px;font-size:13px;text-align:center}
 .thought svg,#inboxPage svg{width:17px}
 .thought svg{color:#8592ae}
+#newDocument{padding:9px 13px;min-height:44px;gap:4px}
+#newDocument svg{width:18px}
+.treeTitle{padding-right:3px}
+.treeRow .pageIcon{font-style:normal;font-size:19px;width:22px;display:grid;place-items:center;flex:none}
+.treeRow .addChild{width:42px;flex-shrink:0;color:#627193}
+.addChild svg{width:18px;height:18px}
+.treeRow.created{background:#e8f8f2}
+#documentForm>.spread{position:sticky;top:-22px;z-index:2;background:var(--bg);padding:10px 0 12px;gap:10px}
+#documentForm .mdTools{top:45px}
+#documentForm .primary{min-height:45px;padding:10px 15px}
+#documentForm .mdBox{--height:clamp(170px,41vh,510px)}
+#documentForm #docParent{max-width:100%;text-overflow:ellipsis}
+#chooseEmoji{min-width:50px;height:50px;font-size:23px;background:white;border-radius:14px;border:1px solid #dfe4ef;color:var(--blue)}
+#chooseEmoji[aria-expanded=true]{background:var(--light);border-color:#96a4ff}
+#emojiChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(42px,1fr));margin-top:8px;padding:4px;background:white;border:1px solid var(--line);border-radius:16px}
+#emojiChoices button{font-size:21px;color:var(--blue)}
+@media(max-width:365px){#newDocument{padding:8px 10px;font-size:14px}.treeSpace,.treeArrow{width:32px}.treeTitle{gap:6px}}
