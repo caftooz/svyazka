@@ -2,7 +2,7 @@ name: Publish signed Android release
 on:
   push:
     branches: [main]
-    paths: ['dist/Svyazka.apk']
+    paths: ['dist/Svyazka.apk', '.github/workflows/publish.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,7 +14,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Verify the signed package and publish a stable release
@@ -24,13 +24,24 @@ jobs:
         run: |
           set -euo pipefail
           apk=dist/Svyazka.apk
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          echo "Checking the APK signature with $tools"
           cert=$("$tools/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          echo "Signer SHA-256 $cert"
           test "$cert" = '2dcd3ad381986c8f24dda352344f49cc0e10d7bb443b30aaeb10c5e63a298e79'
           metadata=$("$tools/aapt" dump badging "$apk" | sed -n '1p')
+          echo "$metadata"
           [[ "$metadata" == "package: name='app.svyazka.mobile' "* ]]
           v=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$metadata")
           [[ "$v" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          echo "Checking version $v"
           grep -Fq "versionName '$v'" app/build.gradle
           (cd dist && sha256sum Svyazka.apk > Svyazka.apk.sha256)
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "v$v has already been published"
+            exit 0
+          fi
           gh release create "v$v" "$apk" dist/Svyazka.apk.sha256 --target "$GITHUB_SHA" --latest --title "Связка $v" --notes-file dist/notes.md
