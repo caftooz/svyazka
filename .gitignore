@@ -17,3 +17,4 @@ keystore.properties
 *.idsig
 *.aab
 /out/
+!dist/Svyazka.apk
